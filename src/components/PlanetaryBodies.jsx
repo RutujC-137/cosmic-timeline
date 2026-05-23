@@ -3,207 +3,212 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 
-function SafeTextureMesh({ textureUrl, radius, defaultColor }) {
+export function SafeTextureMesh({ textureUrl, radius, defaultColor, isSun = false }) {
   const [texture, setTexture] = useState(null);
-  const materialRef = useRef();
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   useEffect(() => {
-    if (!textureUrl) return;
+    if (!textureUrl) {
+      setHasLoaded(true);
+      return;
+    }
     const loader = new THREE.TextureLoader();
     let isMounted = true;
-
     loader.load(
       textureUrl,
       (loadedTexture) => {
         if (!isMounted) return;
         loadedTexture.colorSpace = THREE.SRGBColorSpace;
-        loadedTexture.wrapS = THREE.RepeatWrapping;
-        loadedTexture.wrapT = THREE.ClampToEdgeWrapping;
-        loadedTexture.needsUpdate = true;
+        loadedTexture.anisotropy = 16;
         setTexture(loadedTexture);
+        setHasLoaded(true);
       },
       undefined,
-      (err) => console.error(`Failed to load texture at ${textureUrl}`, err)
+      () => { if (isMounted) setHasLoaded(true); }
     );
-
-    return () => {
-      isMounted = false;
-      if (texture) texture.dispose();
-    };
+    return () => { isMounted = false; };
   }, [textureUrl]);
+
+  if (!hasLoaded) {
+    return (
+      <mesh>
+        <sphereGeometry args={[radius, 32, 32]} />
+        <meshBasicMaterial color={defaultColor || '#ffffff'} wireframe />
+      </mesh>
+    );
+  }
+
+  if (isSun) {
+    return (
+      <mesh>
+        <sphereGeometry args={[radius, 64, 64]} />
+        <meshBasicMaterial map={texture || undefined} color={texture ? '#ffffff' : defaultColor} />
+      </mesh>
+    );
+  }
 
   return (
     <mesh castShadow receiveShadow>
       <sphereGeometry args={[radius, 64, 64]} />
       {texture ? (
         <meshStandardMaterial
-          ref={materialRef}
           map={texture}
+          roughness={0.9}
+          metalness={0.0}
           emissiveMap={texture}
           emissive={new THREE.Color('#ffffff')}
-          emissiveIntensity={0.5}
-          roughness={0.8}
-          metalness={0.1}
+          emissiveIntensity={0.02}
         />
       ) : (
-        <meshStandardMaterial
-          ref={materialRef}
-          color={defaultColor}
-          emissive={defaultColor}
-          emissiveIntensity={0.2}
-          roughness={0.6}
-          metalness={0.1}
-        />
+        <meshBasicMaterial color={defaultColor || '#ff00ff'} />
       )}
     </mesh>
   );
 }
 
-export function SunEngine() {
+export function SunMesh({ sunData }) {
   const sunRef = useRef();
+
   useFrame(() => {
-    if (sunRef.current) sunRef.current.rotation.y += 0.001;
+    if (sunRef.current) {
+      sunRef.current.rotation.y += 0.001;
+    }
   });
 
   return (
-    <group>
-      <ambientLight intensity={1.5} />
-      <pointLight intensity={3.0} distance={500} decay={0} castShadow />
-      <mesh ref={sunRef}>
-        <sphereGeometry args={[2.2, 64, 64]} />
-        <meshBasicMaterial color="#f59e0b" toneMapped={false} />
-      </mesh>
+    <group ref={sunRef}>
+      <SafeTextureMesh
+        textureUrl={sunData?.textureUrl || '/textures/sunmap.jpg'}
+        radius={6.0}
+        defaultColor="#ffaa00"
+        isSun={true}
+      />
     </group>
   );
 }
 
-export function AsteroidBeltEngine() {
-  const beltRef = useRef();
-  const count = 400;
+export function PlanetNode({ planet, selectedPlanet, planetRefs }) {
+  const orbitGroupRef = useRef();
+  const rotationMeshRef = useRef();
+  const moonGroupRefs = useRef({});
 
-  const asteroids = React.useMemo(() => {
-    const arr = [];
-    for (let i = 0; i < count; i++) {
-      const radius = 12.0 + Math.random() * 3.0;
-      const angle = Math.random() * Math.PI * 2;
-      const x = Math.sin(angle) * radius;
-      const z = Math.cos(angle) * radius;
-      const y = (Math.random() - 0.5) * 0.2;
-      const scale = 0.02 + Math.random() * 0.04;
-      arr.push({ position: [x, y, z], scale });
+  const isFocused = selectedPlanet?.id === planet.id;
+
+  useEffect(() => {
+    if (planetRefs && orbitGroupRef.current) {
+      planetRefs.current[planet.id] = orbitGroupRef.current;
     }
-    return arr;
-  }, []);
+    return () => {
+      if (planetRefs && planetRefs.current) {
+        delete planetRefs.current[planet.id];
+      }
+    };
+  }, [planet.id, planetRefs]);
 
-  useFrame(() => {
-    if (beltRef.current) beltRef.current.rotation.y += 0.0002;
-  });
+  useFrame((state) => {
+    const speedModifier = isFocused ? 0.05 : 1;
+    const time = state.clock.getElapsedTime() * (planet.speed || 0.01) * 2 * speedModifier;
 
-  return (
-    <group ref={beltRef}>
-      {asteroids.map((ast, i) => (
-        <mesh key={i} position={ast.position}>
-          <boxGeometry args={[ast.scale, ast.scale, ast.scale]} />
-          <meshStandardMaterial color="#4b5563" roughness={0.9} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
+    if (orbitGroupRef.current) {
+      const currentDistance = planet.distance || 50;
+      orbitGroupRef.current.position.x = Math.cos(time) * currentDistance;
+      orbitGroupRef.current.position.z = Math.sin(time) * currentDistance;
+    }
 
-function MoonEngine({ moonData, index }) {
-  const moonRef = useRef();
-  const angleRef = useRef(index * (Math.PI / 2));
+    if (rotationMeshRef.current) {
+      const rotationSpeed = planet.id === 'jupiter' || planet.id === 'saturn' ? 0.02 : 0.005;
+      rotationMeshRef.current.rotation.y += rotationSpeed * speedModifier;
+    }
 
-  useFrame(() => {
-    if (!moonRef.current) return;
-    angleRef.current += moonData.speed || 0.02;
-    moonRef.current.position.x = Math.cos(angleRef.current) * moonData.offset;
-    moonRef.current.position.z = Math.sin(angleRef.current) * moonData.offset;
-  });
-
-  return (
-    <mesh ref={moonRef}>
-      <sphereGeometry args={[moonData.radius, 32, 32]} />
-      <meshStandardMaterial color="#64748b" roughness={0.8} />
-    </mesh>
-  );
-}
-
-export function PlanetNode({ data, onHover, hoveredEntity, planetRefs }) {
-  const orbitRef = useRef();
-  const bodyRef = useRef();
-  const currentAngle = useRef(Math.random() * Math.PI * 2);
-
-  useFrame(() => {
-    if (!orbitRef.current || !bodyRef.current) return;
-
-    currentAngle.current += data.speed;
-    const x = Math.cos(currentAngle.current) * data.distance;
-    const z = Math.sin(currentAngle.current) * data.distance;
-
-    orbitRef.current.position.set(x, 0, z);
-    bodyRef.current.rotation.y += 0.005;
-
-    if (planetRefs && planetRefs.current) {
-      const worldPosition = new THREE.Vector3();
-      bodyRef.current.getWorldPosition(worldPosition);
-      planetRefs.current[data.id] = worldPosition;
+    if (planet.subMoons && planet.subMoons.length > 0) {
+      planet.subMoons.forEach((moon) => {
+        const moonMesh = moonGroupRefs.current[moon.name];
+        if (moonMesh) {
+          const moonTime = state.clock.getElapsedTime() * (moon.speed || 0.04) * 2 * speedModifier;
+          const moonDist = moon.distance || 5;
+          moonMesh.position.x = Math.cos(moonTime) * moonDist;
+          moonMesh.position.z = Math.sin(moonTime) * moonDist;
+          moonMesh.rotation.y += 0.01;
+        }
+      });
     }
   });
 
-  const isHovered = hoveredEntity?.id === data.id;
+  const getAxialTilt = (id) => {
+    switch (id) {
+      case 'earth': return 0.41;
+      case 'mars':  return 0.44;
+      case 'uranus': return 1.70;
+      default:      return 0.1;
+    }
+  };
 
   return (
-    <group ref={orbitRef}>
-      <group
-        ref={bodyRef}
-        onPointerOver={(e) => { e.stopPropagation(); onHover(data); }}
-        onPointerOut={(e) => { e.stopPropagation(); onHover(null); }}
-      >
-        <SafeTextureMesh textureUrl={data.texture} radius={data.radius} defaultColor={data.color} />
+    <group ref={orbitGroupRef} name={planet.id}>
+      <group rotation={[0, 0, getAxialTilt(planet.id)]}>
+        <group ref={rotationMeshRef}>
+          <SafeTextureMesh
+            textureUrl={planet.textureUrl}
+            radius={planet.radius}
+            defaultColor={planet.defaultColor}
+          />
+        </group>
 
-        {data.hasRings && (
-          <mesh rotation={[Math.PI / 2.1, 0, 0]}>
-            <ringGeometry args={[data.radius * 1.4, data.radius * 2.6, 64]} />
-            <meshStandardMaterial color="#334155" opacity={0.4} transparent side={THREE.DoubleSide} />
+        {planet.hasRings && (
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[planet.radius * 1.4, planet.radius * 2.5, 64]} />
+            <meshStandardMaterial color="#b59469" side={THREE.DoubleSide} transparent opacity={0.5} roughness={0.8} />
           </mesh>
         )}
-
-        {data.moons?.map((moon, idx) => (
-          <MoonEngine key={idx} moonData={moon} index={idx} />
-        ))}
-
-        {isHovered && (
-          <Html distanceFactor={15} position={[0, data.radius + 1.5, 0]} center={true}>
-            <div className="w-64 bg-slate-950/90 border border-slate-800 text-slate-100 p-4 rounded-xl shadow-2xl backdrop-blur-md pointer-events-none font-sans select-none">
-              <div className="flex items-baseline justify-between border-b border-slate-800 pb-1.5 mb-2">
-                <h4 className="text-lg font-black text-white tracking-tight">{data.name}</h4>
-                <span className="text-[9px] font-mono text-blue-400 font-bold uppercase">{data.info.type}</span>
-              </div>
-              <div className="space-y-1 text-[11px] font-mono">
-                <div className="flex justify-between"><span className="text-slate-500">DIAMETER:</span> <span className="text-slate-300">{data.info.diameter}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">TEMP:</span> <span className="text-slate-300">{data.info.temp}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">GRAVITY:</span> <span className="text-slate-300">{data.info.gravity}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">MASS:</span> <span className="text-slate-300 truncate max-w-[120px]">{data.info.mass}</span></div>
-                <div className="flex justify-between border-t border-slate-900 pt-1 mt-1 text-amber-400">
-                  <span>MOONS COUNT:</span> <span>{data.moons?.length || 0}</span>
-                </div>
-              </div>
-            </div>
-          </Html>
-        )}
       </group>
+
+      {planet.subMoons?.map((moon) => (
+        <group
+          key={moon.name}
+          ref={(el) => { if (el) moonGroupRefs.current[moon.name] = el; }}
+        >
+          <SafeTextureMesh
+            textureUrl={moon.textureUrl}
+            radius={moon.radius}
+            defaultColor={moon.defaultColor}
+          />
+        </group>
+      ))}
+
+      {isFocused && (
+        <Html distanceFactor={planet.radius * 8 + 40} position={[0, planet.radius * 1.8, 0]} center>
+          <div className="bg-slate-950/90 border border-blue-500/40 backdrop-blur-md text-white rounded-lg p-4 shadow-2xl w-64 select-none pointer-events-auto">
+            <div className="flex justify-between items-center border-b border-slate-800 pb-1.5 mb-2">
+              <h3 className="font-bold text-blue-400 tracking-wide text-sm uppercase">{planet.name}</h3>
+              <span className="text-[10px] bg-blue-950 text-blue-300 px-1.5 py-0.5 rounded border border-blue-800/60 font-mono">
+                {planet.type}
+              </span>
+            </div>
+
+            <div className="space-y-1 text-xs font-mono">
+              <div className="flex justify-between"><span className="text-slate-400">Diameter:</span> <span className="text-slate-200">{planet.diameter}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Temperature:</span> <span className="text-slate-200">{planet.temp}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Moons Count:</span> <span className="text-blue-400 font-bold">{planet.moons}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Orbit Radius:</span> <span className="text-slate-200">{planet.distance} AU</span></div>
+            </div>
+
+            <p className="text-[11px] text-slate-400 mt-2.5 pt-2 border-t border-slate-900 italic leading-relaxed">
+              {planet.info}
+            </p>
+          </div>
+        </Html>
+      )}
     </group>
   );
 }
 
-export function PlanetGenerator({ planets, onHover, hoveredEntity, planetRefs }) {
+export default function PlanetaryBodies({ celestialPlanets, sunData, selectedPlanet, planetRefs }) {
   return (
-    <>
-      {planets.map((planet) => (
-        <PlanetNode key={planet.id} data={planet} onHover={onHover} hoveredEntity={hoveredEntity} planetRefs={planetRefs} />
+    <group>
+      <SunMesh sunData={sunData} />
+      {celestialPlanets?.map((planet) => (
+        <PlanetNode key={planet.id} planet={planet} selectedPlanet={selectedPlanet} planetRefs={planetRefs} />
       ))}
-    </>
+    </group>
   );
 }
