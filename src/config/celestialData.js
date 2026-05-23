@@ -8,7 +8,7 @@ export const celestialPlanets = [
     distance: 3.5,
     speed: 0.04,
     color: '#9ca3af',
-    texture: 'https://threejs.org/examples/textures/planets/earth_specular_2048.jpg', // Placeholder fallback
+    texture: 'https://threejs.org/examples/textures/planets/earth_specular_2048.jpg',
     moons: [],
     timeline: [
       { year: 1974, title: "Mariner 10 Flyby", description: "First spacecraft to capture close-up images of Mercury's cratered surface.", category: "Exploration", sticker: "🛰️" }
@@ -58,7 +58,7 @@ export const celestialPlanets = [
     id: 'jupiter',
     name: 'Jupiter',
     radius: 1.1,
-    distance: 11.5, // Shifted out way past the asteroid belt
+    distance: 11.5,
     speed: 0.002,
     color: '#f97316',
     texture: 'https://gcore.jsdelivr.net/gh/mrdoob/three.js@dev/examples/textures/planets/jupiter.jpg',
