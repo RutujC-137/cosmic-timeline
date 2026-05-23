@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/* Custom utility configurations for Tailwind v4 */
+@theme {
+  --animate-spin-slow: spin 20s linear infinite;
+  --animate-spin-reverse: spin-reverse 15s linear infinite;
+}
+
+/* Custom keyframes for the counter-rotating orbital rings */
+@keyframes spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+/* Optional styling to make your dashboard's horizontal timeline scrolls completely smooth */
+@layer utilities {
+  .scrollbar-none {
+    -ms-overflow-style: none;  /* IE and Edge */
+    scrollbar-width: none;  /* Firefox */
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none; /* Chrome, Safari and Opera */
+  }
+}
