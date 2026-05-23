@@ -1,41 +1,102 @@
-// src/components/SolarSystemCanvas.jsx
-import React, { Suspense } from 'react';
-import { Canvas } from '@react-three/fiber';
+import React, { useRef, useEffect } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Stars } from '@react-three/drei';
+import * as THREE from 'three';
 import { SunEngine, AsteroidBeltEngine, PlanetGenerator } from './PlanetaryBodies';
-import { celestialPlanets } from '../config/celestialData';
 
-export default function SolarSystemCanvas({ focusPlanetId }) {
-  // Find current active positioning array
-  const currentFocus = celestialPlanets.find(p => p.id === focusPlanetId) || celestialPlanets[2];
+function FreeviewFlightController({ active }) {
+  const { camera } = useThree();
+  const keysPressed = useRef({});
 
-  // Adjust optimal camera workspace distances depending on targeted planet scale
-  const targetX = currentFocus.distance;
-  const cameraPosition = [targetX, currentFocus.radius + 2, currentFocus.radius + 3.8];
+  useEffect(() => {
+    if (!active) return;
+    const handleKeyDown = (e) => { keysPressed.current[e.key.toLowerCase()] = true; };
+    const handleKeyUp = (e) => { keysPressed.current[e.key.toLowerCase()] = false; };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [active]);
+
+  useFrame(() => {
+    if (!active) return;
+
+    const speed = 0.3;
+    const moveVector = new THREE.Vector3();
+
+    if (keysPressed.current['w']) moveVector.z -= speed;
+    if (keysPressed.current['s']) moveVector.z += speed;
+    if (keysPressed.current['a']) moveVector.x -= speed;
+    if (keysPressed.current['d']) moveVector.x += speed;
+
+    moveVector.applyQuaternion(camera.quaternion);
+    camera.position.add(moveVector);
+  });
+
+  return null;
+}
+
+function CameraTracker({ selectedPlanetId, planetRefs, mode }) {
+  const { camera } = useThree();
+  const controlsRef = useRef();
+
+  useFrame(() => {
+    if (mode === 'freeview') return;
+
+    if (!selectedPlanetId || !planetRefs.current || !planetRefs.current[selectedPlanetId]) return;
+
+    const targetPlanetPos = planetRefs.current[selectedPlanetId];
+    const targetOffset = new THREE.Vector3(
+      targetPlanetPos.x + 5,
+      targetPlanetPos.y + 3,
+      targetPlanetPos.z + 5
+    );
+
+    camera.position.lerp(targetOffset, 0.05);
+
+    if (controlsRef.current) {
+      controlsRef.current.target.lerp(targetPlanetPos, 0.05);
+      controlsRef.current.update();
+    }
+  });
+
+  return mode === 'focus' ? (
+    <OrbitControls ref={controlsRef} enableDamping dampingFactor={0.05} maxDistance={150} minDistance={2} />
+  ) : null;
+}
+
+export default function SolarSystemCanvas({ celestialPlanets, onHover, hoveredEntity, selectedPlanet, mode }) {
+  const planetRefs = useRef({});
 
   return (
-    <div className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing">
-      <Canvas camera={{ position: cameraPosition, fov: 50 }} shadows>
-        <ambientLight intensity={0.25} />
-        <directionalLight position={[10, 20, 10]} intensity={0.4} />
-        <Stars radius={200} depth={50} count={2000} factor={4} saturation={0.4} fade speed={0.8} />
-        
-        <Suspense fallback={null}>
-          <SunEngine />
-          <AsteroidBeltEngine count={400} />
-          
-          {celestialPlanets.map((planet) => (
-            <PlanetGenerator key={planet.id} config={planet} />
-          ))}
-        </Suspense>
+    <div className="w-full h-full relative bg-black">
+      <Canvas
+        shadows
+        camera={{ position: [0, 25, 45], fov: 45 }}
+        gl={{ antialias: true }}
+      >
+        <color attach="background" args={['#000000']} />
+        <Stars radius={140} depth={40} count={1200} factor={4} saturation={0} fade speed={0.5} />
 
-        <OrbitControls 
-          enableZoom={true} 
-          enablePan={true}
-          maxDistance={45}
-          minDistance={1.5}
-          target={[targetX, 0, 0]} 
-          makeDefault
+        <SunEngine />
+        <AsteroidBeltEngine />
+
+        <PlanetGenerator
+          planets={celestialPlanets}
+          onHover={onHover}
+          hoveredEntity={hoveredEntity}
+          planetRefs={planetRefs}
+        />
+
+        <FreeviewFlightController active={mode === 'freeview'} />
+
+        <CameraTracker
+          selectedPlanetId={selectedPlanet?.id}
+          planetRefs={planetRefs}
+          mode={mode}
         />
       </Canvas>
     </div>
