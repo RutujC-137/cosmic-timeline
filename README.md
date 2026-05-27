@@ -1,16 +1,77 @@
-# React + Vite
+# Cosmic Chronology Simulator
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+An interactive 3D solar system sandbox built with **React**, **Three.js** (via `@react-three/fiber`), and **Tailwind CSS**. Explore the Sun and 8 planets in real-time with a historical timeline, dual camera modes, and a glassmorphic UI overlay.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **8 planets + Sun** rendered with high-res texture maps, axial tilts, and ring geometry (Saturn)
+- **Moons** orbit their parent planets with independent speeds (Earth's Moon, Mars' Phobos/Deimos, etc.)
+- **Dual camera modes**: *Focus* (smooth lerp tracking a selected body) and *Freeview* (WASD flight + OrbitControls mouse look)
+- **Historical timeline** (−10,000 BCE to 2026 CE) with milestone autofocus that snaps the camera to relevant bodies
+- **Glassmorphic UI**: translucent panels, backdrop blur, mono-spaced typography
+- **Fault-tolerant textures**: wireframe sphere during load, `meshBasicMaterial` fallback if texture fails
+- **Ambient deep-space audio** streamed from SoundHelix, pitch-shifted to 0.85× for a drifting feel
+- **Canvas-level lighting**: ambient (0.4), point light at Sun origin (8.0), directional (0.6)
 
-## React Compiler
+## Tech Stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| Layer | Tool |
+|-------|------|
+| Framework | React 19 |
+| 3D Engine | Three.js + `@react-three/fiber` |
+| Drei Helpers | `OrbitControls`, `Html`, `Stars` |
+| Styling | Tailwind CSS v4 |
+| Build | Vite 8 |
 
-## Expanding the ESLint configuration
+## Project Structure
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```
+src/
+├── App.jsx                          # Root layout: navbar, timeline, audio, canvas
+├── components/
+│   ├── SolarSystemCanvas.jsx        # Canvas wrapper, lights, controls, camera logic
+│   ├── PlanetaryBodies.jsx          # SafeTextureMesh, SunMesh, PlanetNode, moons
+│   └── CameraTracker.jsx            # Focus-mode camera lerp + first-target snap
+├── config/
+│   └── celestialData.js            # Planet data, sun data, timeline milestones
+├── ...
+public/
+└── textures/                        # 9 local texture maps (jpeg)
+```
+
+## Getting Started
+
+```bash
+# Install dependencies
+npm install
+
+# Start dev server (opens at http://127.0.0.1:3000/)
+npm run dev
+
+# Production build
+npm run build
+```
+
+## Controls
+
+| Action | Input |
+|--------|-------|
+| Select planet | Click nav bar buttons |
+| Toggle camera mode | Click "Unlock Camera" / "Snap to Earth Focus" |
+| Freeview movement | W / A / S + D (hold) |
+| Freeview look | Mouse drag |
+| Timeline scrub | Drag slider across bottom panel |
+| Jump to milestone | Click milestone buttons below slider |
+| Toggle audio | Click "ACTIVATE DEEP CHILL LOOP" button |
+
+## Data
+
+All celestial data lives in `src/config/celestialData.js`. Each planet specifies:
+
+- `textureUrl` — local path under `/textures/`
+- `defaultColor` — fallback color when texture is unavailable
+- `distance`, `speed`, `radius` — orbital and rendering parameters
+- `diameter`, `temp`, `type` — displayed in the focus detail card
+- `info` — short description shown in the detail card
+- `subMoons[]` — array of moon configs with their own texture, radius, distance, speed
+- `events[]` — milestones associated with the body
